@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 enum {
-    PWM_PIN = 16, SYNC_PIN = 7, INPUT_PIN = 26, SENSE_PIN = 27,
+    PWM_PIN = 28, SYNC_PIN = 7, INPUT_PIN = 26, SENSE_PIN = 27,
     SYSTEM_KHZ = 144000, CARRIER_HZ = 384000, PERIOD = 375,
     MARKER_TICKS = 36, STEP_US = 100
 };

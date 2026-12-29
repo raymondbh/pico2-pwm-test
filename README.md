@@ -1,6 +1,6 @@
 # Pico 2 Class D experiment 01A
 
-Open-loop GP16 fixed PWM and an optional GP7 wrap marker for a passive LC filter. **PWM starts automatically on boot**, even without a terminal. Read the [bench procedure](docs/bench.md) before connecting power. No power stage, speaker, ADC conversions or feedback.
+W6300-EVB-Pico2 with open-loop GP28 (header pin 34) fixed PWM and an optional GP7 wrap marker for a passive LC filter. **PWM starts automatically on boot**, even without a terminal. Read the [bench procedure](docs/bench.md) before connecting power. No power stage, speaker, ADC conversions or feedback.
 
 ## Linux build
 

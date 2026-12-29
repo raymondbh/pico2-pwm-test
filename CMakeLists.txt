@@ -14,7 +14,7 @@ if(NOT TARGET tinyusb_device)
     message(FATAL_ERROR "Initialize the SDK lib/tinyusb submodule")
 endif()
 
-set(DRIVE_MA 4 CACHE STRING "GP16 drive setting")
+set(DRIVE_MA 4 CACHE STRING "GP28 drive setting")
 set(BOOT_DUTY 50 CACHE STRING "Initial percentage")
 set(MIN_DUTY 35 CACHE STRING "Lower steady-state bound")
 set(MAX_DUTY 65 CACHE STRING "Upper steady-state bound")
