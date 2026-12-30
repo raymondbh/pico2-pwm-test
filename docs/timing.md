@@ -28,6 +28,14 @@ After the boot ramp the ADC runs continuously with the same divider and channel 
 
 Target ticks equal round(375 × ADC0 / 4096), limited to 132–243 by default. The command fades from the boot duty to the live target over 4096 pairs (nominally 21.33 ms). FIFO faults, conversion errors or a detected 20 µs empty-stream timeout stop acquisition and initiate a ramp to zero. Reset is required to restart. Actual wrap latency, channel order and signal quality require bench verification.
 
+## 01E nominal phase grid
+
+PWM0 has no pin and starts with PWM6 at TOP using the same enable mask. Both run at divider 1. After every record, three single-count retard operations on PWM0 delay its wrap relative to GP28. GP28 keeps running. After 125 steps the relative shift is one full period. Each step represents 20.83 ns nominally. No phase adjustment occurs within a record.
+
+The firmware arms ADC FIFO DMA before enabling a single PWM0 wrap-paced DMA write to ADC DIV. This resets the divider and chains a single START_MANY write selecting ADC0 first with round robin mask 3. A fourth channel reads PWM6 CTR after the 512th sample transfer. The controller stops ADC free run and checks READY, sticky flags, conversion errors and transfer counts. Each valid burst discards eight initial pairs before computing statistics outside the interrupt-masked window.
+
+The CSV reports raw ADC codes, with means and ADC1 population standard deviation in thousandths of a code. For each duty and phase, compare the two independently started records. The nominal shift is offset_ticks = 3 × phase. Inspect (end_tick − offset_ticks) modulo 375 for clustering. The reader reports the number within six ticks of its mode as a diagnostic only. A broad or multimodal distribution warrants investigation. Bus arbitration, divider synchronization, aperture and transfer delays are uncalibrated. The counter read describes DMA completion timing and cannot locate the absolute ADC sampling aperture. 01E does not measure closed-loop latency.
+
 ## 01F passive feedback experiment
 
 The 01D scope reading of −42.07° near 9.97 kHz corresponds to 11.72 µs of phase-equivalent delay. The nominal LC model accounts for 16.08° of lag. The remaining 7.24 µs equivalent includes sampling, hold, edge timing and model error. One point cannot establish group delay or loop margin.

@@ -40,6 +40,19 @@ static inline unsigned input_ticks(unsigned code, unsigned fade) {
 }
 
 bool carrier_init(void);
+#ifdef PHASE_SWEEP
+enum {
+    PHASE_SLICE = 0, PHASE_COUNT = ADC_DIVIDER + 1, PHASE_STEP = PERIOD / PHASE_COUNT,
+    SWEEP_PASSES = 2, SKIP_PAIRS = 8, USED_PAIRS = SAMPLE_COUNT / 2 - SKIP_PAIRS,
+    SETTLE_US = 2000, DUTY_COUNT = MAX_DUTY - MIN_DUTY + 1
+};
+_Static_assert(PHASE_STEP * PHASE_COUNT == PERIOD && USED_PAIRS > 0, "Invalid sweep");
+struct point {
+    uint32_t mean0_milli, mean1_milli, sd1_milli;
+    uint16_t low, high, end_tick;
+};
+void next_phase(void);
+#endif
 #ifdef FEEDBACK_TEST
 _Static_assert(BOOT_DUTY == 50, "01F starts at midscale");
 enum { QUALIFY_PAIRS = 256, MAX_CORRECTION = 64 };
@@ -82,7 +95,13 @@ struct capture {
     enum capture_mode mode;
     enum capture_state state;
     uint32_t elapsed_us;
+#ifdef PHASE_SWEEP
+    volatile uint32_t end_tick;
+#endif
 };
+#ifdef PHASE_SWEEP
+struct point summarize_point(const struct capture *record);
+#endif
 
 bool acquisition_init(void);
 void capture_start(struct capture *record, enum capture_mode mode);

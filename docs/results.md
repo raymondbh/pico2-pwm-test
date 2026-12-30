@@ -114,3 +114,13 @@ Subtracting nominal filter lag from total lag gives a mean equivalent residual d
 The ideal parallel coil capacitance scenarios in tools/filter_model.py give 39.57 pF at 253 kHz and 24.58 pF at 321 kHz. These are equivalent values under an assumed 10 mH inductance. The latter predicts −42.70 dB and −4.48° at the carrier. Neither scenario identifies the complete parasitic network.
 
 The updated ideal-coil switched model returned to within half a tick in 51 cases, with peak wrap deviation 0.317 V. It predicts 64.0/70.2/64.0 mVpp ripple at 35/50/65% commands in steady open loop. The discrepancy at the endpoints matters for sampling bias. Keep feedback testing on hold pending review of the return path.
+
+## 01E — 2026-12-30
+
+The two 01D scope photos IMG_20261230_114843858_HDR.jpg and IMG_20261230_115155535_HDR.jpg show edge-correlated ringing at 500 ns/div. The second shows CH2 AC coupled at 20 mV/div. The apparent quieter interval around 500 ns is a candidate only. No calibrated ADC phase follows from the photos.
+
+The 01E Windows Release build uses Pico SDK 2.3.1 and Arm GCC 14.2.1. picotool verified RP2350 ARM Secure and USB stdin/stdout. The host statistics test passed for constant, alternating, discarded and full-scale samples. A host run with simulated hardware produced 7750 rows through the firmware sweep and dump routines. The offline PowerShell reader validated the rows and recovered the synthetic timing offset. No physical 01E captures or USB serial transfers have been verified.
+
+01E UF2 SHA-256 `edf91168be2a5f6f52963e2b633fe5c24110012ec56b225f3f63bc6e431a211c`.
+
+Record JP1 state, GP26 voltage, reference, scope extrema, CSV filename, timing histogram, repeated mean differences and phase-dependent ADC1 errors. See [bench](bench.md#01e-open-loop-phase-sweep).

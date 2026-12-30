@@ -4,11 +4,26 @@ The approved text description replaces the unavailable Pico2_LC_E01_v02.zip for 
 
 ## Confirmed filter (2026-12-30)
 
-GP28 (pin 34) → 4.3 kΩ → 120 Ω → 10 mH → output. Connect 1 nF from output to GND (pin 28). The two external resistors total 4420 Ω nominal. Winding DCR and GPIO output resistance are additional and unknown. GP7 stays disabled in 01B, 01D and 01F. The 01A procedure below records the earlier design.
+GP28 (pin 34) → 4.3 kΩ → 120 Ω → 10 mH → output. Connect 1 nF from output to GND (pin 28). The two external resistors total 4420 Ω nominal. Winding DCR and GPIO output resistance are additional and unknown. GP7 stays disabled in 01B, 01D, 01E and 01F. The 01A procedure below records the earlier design.
+
+## 01E open-loop phase sweep
+
+1. Power off. Disconnect the generator. Keep GP26 (pin 31) at a known level, initially GND through 1 kΩ. Open JP1. For this first check, tie GP27 (pin 32) to GND through a separate 1 kΩ. Verify the GP28 filter wiring above. The ADC inputs cannot change the PWM duty in 01E.
+2. Arm the scope with DC coupling at the capacitor. Flash e01e.uf2 via BOOTSEL. The board automatically ramps from zero to 50%, then sweeps 35–65% twice and returns to 50%. Verify the actual filter voltage stays in the ADC input range during startup and both passes before connecting ADC1. The USB port appears after the sweep, roughly 11–15 seconds after boot. Grounded ADC inputs are a control run only.
+3. Power off. Remove the temporary GP27 ground resistor. Route the capacitor output through 1 kΩ and JP1 to GP27 and close JP1. Never connect raw GP28 to the ADC. Keep GP26 at the same known DC level. Reconnect USB normally. The measurement repeats automatically. No reflash is necessary.
+4. Close other serial clients. In the project folder run the following with your COM number. Omit COM5 to list ports. The script checks the default grid and writes a timestamped CSV in the current directory.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\read_sweep.ps1 COM5
+```
+
+5. Results stay in RAM until reset or another sweep. Add `-Repeat` to replace the record and read a new sweep. Use `-InputFile path.csv` instead of a port for offline checks. A terminal at 115200 can also send `status`, `dump` or `sweep` with CR or LF. The CSV ends with a separate `end` marker. Save only the header and data rows. A failed capture ramps down and rejects the whole grid until reset. Fault numbers 4/5/6/7 denote FIFO/ADC/DMA/timeout, 0 denotes initialization failure.
+
+Compare the two passes and check the end-phase diagnostic before interpreting ADC1. A flat trace can also indicate an open jumper. Use an independent DC mean for absolute errors. A phase average only estimates the mean seen by the ADC. Retain the scope settings, measured reference and GP26 level with each file.
 
 ## 01F opt-in feedback test
 
-**Pending model review.** Keep 01D loaded and JP1 open. The ideal series RLC model misses the measured carrier response. See [results](results.md).
+**Pending model review.** Keep feedback disabled. The ideal series RLC model misses the measured carrier response. See [results](results.md).
 
 1. Use only the passive 01D circuit. Start with JP1 open and 01D loaded. Use DC coupling to verify the capacitor voltage stays within 0 to the ADC reference at startup, during operation and shutdown. The phase photo alone does not establish these limits. Record the open-loop response at 1 kHz and 10 kHz for comparison.
 2. With generator output off and USB disconnected, remove any GP27 grounding resistor or divider. Connect the capacitor node through 1 kΩ and JP1 to GP27 (pin 32). Keep the generator on GP26 through its own 1 kΩ. Never connect GP28 directly to ADC1.

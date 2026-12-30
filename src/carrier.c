@@ -46,6 +46,15 @@ bool carrier_init(void) {
         return false;
     }
     uint32_t mask = prepare_slice(PWM_PIN, 0, OUTPUT_DRIVE);
+#ifdef PHASE_SWEEP
+    // A pinless slice shares the carrier epoch. Only this slice changes phase.
+    if (mask & (1u << PHASE_SLICE)) return false;
+    pwm_config phase = pwm_get_default_config();
+    pwm_config_set_wrap(&phase, PERIOD - 1);
+    pwm_init(PHASE_SLICE, &phase, false);
+    pwm_set_counter(PHASE_SLICE, PERIOD - 1);
+    mask |= 1u << PHASE_SLICE;
+#endif
     gpio_set_function(SYNC_PIN, GPIO_FUNC_NULL);
     gpio_disable_pulls(SYNC_PIN);
     gpio_set_input_enabled(SYNC_PIN, false);
@@ -135,11 +144,63 @@ void carrier_passthrough(void) {
 static uint dma_channel;
 static uint32_t saved_irqs, started_us;
 
+#ifdef PHASE_SWEEP
+static uint divider_dma, start_dma, stamp_dma;
+static uint32_t divider_word, start_word;
+
+void next_phase(void) {
+    // Between records only. One complete sweep returns to the initial offset.
+    for (unsigned i = 0; i < PHASE_STEP; ++i) pwm_retard_count(PHASE_SLICE);
+}
+
+static void prepare_phase_dma(struct capture *record) {
+    // Reset the ADC divider on a reference wrap and chain one START_MANY write.
+    // Both sources reside in SRAM. No software launch delay in the phase step.
+    divider_word = ADC_DIVIDER << ADC_DIV_INT_LSB;
+    start_word = ADC_CS_EN_BITS | (3u << ADC_CS_RROBIN_LSB) | ADC_CS_START_MANY_BITS;
+    dma_channel_config start = dma_channel_get_default_config(start_dma);
+    channel_config_set_read_increment(&start, false);
+    dma_channel_configure(start_dma, &start, &adc_hw->cs, &start_word, 1, false);
+    dma_channel_config div = dma_channel_get_default_config(divider_dma);
+    channel_config_set_read_increment(&div, false);
+    channel_config_set_dreq(&div, pwm_get_dreq(PHASE_SLICE));
+    channel_config_set_chain_to(&div, start_dma);
+    dma_channel_configure(divider_dma, &div, &adc_hw->div, &divider_word, 1, false);
+
+    // Timestamp the end of the block against GP28, not the ADC aperture.
+    record->end_tick = PERIOD;
+    dma_channel_config stamp = dma_channel_get_default_config(stamp_dma);
+    channel_config_set_read_increment(&stamp, false);
+    dma_channel_configure(stamp_dma, &stamp, &record->end_tick,
+        &pwm_hw->slice[pwm_gpio_to_slice_num(PWM_PIN)].ctr, 1, false);
+}
+
+static void abort_sweep(void) {
+    const uint channels[] = {divider_dma, start_dma, dma_channel, stamp_dma};
+    uint32_t mask = 0;
+    for (unsigned i = 0; i < 4; ++i) {
+        hw_clear_bits(&dma_channel_hw_addr(channels[i])->al1_ctrl, DMA_CH0_CTRL_TRIG_EN_BITS);
+        mask |= 1u << channels[i];
+    }
+    dma_hw->abort = mask;
+    adc_run(false);
+}
+#endif
+
 bool acquisition_init(void) {
     if (clock_get_hz(clk_adc) != ADC_HZ) return false;
     int channel = dma_claim_unused_channel(false);
     if (channel < 0) return false;
     dma_channel = (uint)channel;
+#ifdef PHASE_SWEEP
+    int div = dma_claim_unused_channel(false);
+    int start = dma_claim_unused_channel(false);
+    int stamp = dma_claim_unused_channel(false);
+    if (div < 0 || start < 0 || stamp < 0) return false;
+    divider_dma = (uint)div;
+    start_dma = (uint)start;
+    stamp_dma = (uint)stamp;
+#endif
     adc_init();
     adc_run(false);
     adc_fifo_setup(true, true, 1, true, false);
@@ -162,15 +223,28 @@ void capture_start(struct capture *record, enum capture_mode mode) {
     channel_config_set_read_increment(&config, false);
     channel_config_set_write_increment(&config, true);
     channel_config_set_dreq(&config, DREQ_ADC);
+#ifdef PHASE_SWEEP
+    prepare_phase_dma(record);
+    channel_config_set_chain_to(&config, stamp_dma);
+#endif
     dma_channel_configure(dma_channel, &config, record->samples, &adc_hw->fifo,
                           SAMPLE_COUNT, false);
     record->mode = mode;
     record->state = SAMPLING;
     // Keep USB background interrupts out of this short, bounded window.
     saved_irqs = save_and_disable_interrupts();
+#ifdef PHASE_SWEEP
+    // Discard any old DREQ credits before arming the two paced channels.
+    dma_debug_hw->ch[dma_channel].dbg_ctdreq = 0;
+#endif
     dma_channel_start(dma_channel);
     started_us = time_us_32();
+#ifdef PHASE_SWEEP
+    dma_debug_hw->ch[divider_dma].dbg_ctdreq = 0;
+    dma_channel_start(divider_dma);
+#else
     adc_run(true);
+#endif
 }
 
 void capture_poll(struct capture *record) {
@@ -178,10 +252,13 @@ void capture_poll(struct capture *record) {
     uint32_t elapsed = time_us_32() - started_us;
     if (elapsed >= CAPTURE_TIMEOUT_US || (dma->ctrl_trig & DMA_CH0_CTRL_TRIG_AHB_ERROR_BITS)) {
         adc_run(false);
-        // RP2350-E5. No chain target other than this channel. Retire the
-        // channel and buffer until reset, even if an abort is still pending.
+        // RP2350-E5. Disable all chain targets and retire the buffer until reset.
+#ifdef PHASE_SWEEP
+        abort_sweep();
+#else
         hw_clear_bits(&dma->al1_ctrl, DMA_CH0_CTRL_TRIG_EN_BITS);
         dma_hw->abort = 1u << dma_channel;
+#endif
         record->state = elapsed >= CAPTURE_TIMEOUT_US ? TIMEOUT : DMA_ERROR;
         restore_interrupts(saved_irqs);
         return;
@@ -193,10 +270,21 @@ void capture_poll(struct capture *record) {
         record->state = FINISHING;
     }
     if (!(adc_hw->cs & ADC_CS_READY_BITS)) return;
+#ifdef PHASE_SWEEP
+    if (dma_channel_hw_addr(stamp_dma)->transfer_count || dma_channel_is_busy(stamp_dma) ||
+        record->end_tick == PERIOD) return;
+#endif
     __dmb();
     uint32_t fcs = adc_hw->fcs;
     uint32_t cs = adc_hw->cs;
     restore_interrupts(saved_irqs);
+#ifdef PHASE_SWEEP
+    if (record->end_tick >= PERIOD || dma_channel_hw_addr(divider_dma)->transfer_count ||
+        dma_channel_hw_addr(start_dma)->transfer_count) {
+        record->state = DMA_ERROR;
+        return;
+    }
+#endif
 
     // Reject ambiguous overflow even if it could have occurred after DMA.
     record->state = validate_capture(record,
