@@ -40,9 +40,25 @@ static inline unsigned input_ticks(unsigned code, unsigned fade) {
 }
 
 bool carrier_init(void);
+#if defined(PHASE_SWEEP) || defined(PHASE_STREAM)
+enum {
+    PHASE_SLICE = 0, PHASE_COUNT = ADC_DIVIDER + 1, PHASE_STEP = PERIOD / PHASE_COUNT
+};
+_Static_assert(PHASE_STEP * PHASE_COUNT == PERIOD, "Invalid phase grid");
+#endif
+#ifdef PHASE_STREAM
+#ifdef FEEDBACK_TEST
+#error 01G is open loop only
+#endif
+enum { STREAM_PAIRS = 16384, PHASE_A = 8, PHASE_B = 89 };
+struct stream_pair {
+    uint16_t adc0, adc1, ticks, read0, written, read1;
+};
+enum stream_result { STREAM_OK, STREAM_SETUP, STREAM_DMA, STREAM_FIFO, STREAM_ADC, STREAM_TIMEOUT };
+enum stream_result phase_stream(unsigned phase, struct stream_pair *buffer);
+#endif
 #ifdef PHASE_SWEEP
 enum {
-    PHASE_SLICE = 0, PHASE_COUNT = ADC_DIVIDER + 1, PHASE_STEP = PERIOD / PHASE_COUNT,
     SWEEP_PASSES = 2, SKIP_PAIRS = 8, USED_PAIRS = SAMPLE_COUNT / 2 - SKIP_PAIRS,
     SETTLE_US = 2000, DUTY_COUNT = MAX_DUTY - MIN_DUTY + 1
 };

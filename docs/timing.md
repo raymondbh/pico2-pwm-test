@@ -36,6 +36,14 @@ The firmware arms ADC FIFO DMA before enabling a single PWM0 wrap-paced DMA writ
 
 The CSV reports raw ADC codes, with means and ADC1 population standard deviation in thousandths of a code. For each duty and phase, compare the two independently started records. The nominal shift is offset_ticks = 3 × phase. Inspect (end_tick − offset_ticks) modulo 375 for clustering. The reader reports the number within six ticks of its mode as a diagnostic only. A broad or multimodal distribution warrants investigation. Bus arbitration, divider synchronization, aperture and transfer delays are uncalibrated. The counter read describes DMA completion timing and cannot locate the absolute ADC sampling aperture. 01E does not measure closed-loop latency.
 
+## 01G phase-started open loop
+
+01G uses the 01E pinless counter and two one-shot DMA writes to launch free run. No DMA reads the FIFO. After launch, separate PLLs, bus contention and synchronizers can still affect timing. No per-period resynchronization occurs. An empty FIFO timeout, FIFO error or backlog, conversion error or failed launch ends the run. ADC0 alone sets CC. PWM6 continues during phase selection. GP7 remains high impedance.
+
+The SRAM loop buffers raw pairs and PWM6 counter snapshots. Diagnostic runs start at 8 then 89. Each contains 21.33 ms of fade followed by 85.33 ms of retained data at nominal rates. The live image reuses a circular buffer. USB is initialized only after both diagnostic runs or a fault and is absent from live mode. The provisional live default of 89 places the expected read earlier in the PWM period than 8 if service follows 01E completion timing. This is a hypothesis to check, not a timing guarantee.
+
+`read0` and `read1` immediately follow the corresponding FIFO reads. `written` follows the ADC0 compare write. Each value is modulo 375. The analyzer subtracts three ticks per nominal phase from each mode modulo 375. Compare like events between runs. The commanded shift is 243 ticks. The analyzer also reports circular deviations from each mode. Polling latency and counter-read overhead affect these observations. The difference from read0 to written brackets computation and the write, assuming less than one period. A wrap between stamps leaves the actual latch ambiguous. A full-period slip can be invisible. Neither absolute aperture nor physical input-to-edge delay is measured by these counters. Verify both on the bench.
+
 ## 01F passive feedback experiment
 
 The 01D scope reading of −42.07° near 9.97 kHz corresponds to 11.72 µs of phase-equivalent delay. The nominal LC model accounts for 16.08° of lag. The remaining 7.24 µs equivalent includes sampling, hold, edge timing and model error. One point cannot establish group delay or loop margin.

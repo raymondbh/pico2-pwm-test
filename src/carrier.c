@@ -2,7 +2,7 @@
 #include "hardware/adc.h"
 #include "hardware/clocks.h"
 #include "hardware/pwm.h"
-#ifndef PASSTHROUGH
+#if !defined(PASSTHROUGH) || defined(PHASE_STREAM)
 #include "hardware/dma.h"
 #endif
 #include "hardware/sync.h"
@@ -46,7 +46,7 @@ bool carrier_init(void) {
         return false;
     }
     uint32_t mask = prepare_slice(PWM_PIN, 0, OUTPUT_DRIVE);
-#ifdef PHASE_SWEEP
+#if defined(PHASE_SWEEP) || defined(PHASE_STREAM)
     // A pinless slice shares the carrier epoch. Only this slice changes phase.
     if (mask & (1u << PHASE_SLICE)) return false;
     pwm_config phase = pwm_get_default_config();
@@ -77,7 +77,122 @@ void carrier_ramp(unsigned ticks) {
     }
 }
 
-#ifdef PASSTHROUGH
+#if defined(PHASE_SWEEP) || defined(PHASE_STREAM)
+static uint divider_dma, start_dma;
+static uint32_t divider_word, start_word;
+
+static void prepare_launch(void) {
+    // Reset the ADC divider on a reference wrap and chain one START_MANY write.
+    // Both sources reside in SRAM. No software launch delay in the phase step.
+    divider_word = ADC_DIVIDER << ADC_DIV_INT_LSB;
+    start_word = ADC_CS_EN_BITS | (3u << ADC_CS_RROBIN_LSB) | ADC_CS_START_MANY_BITS;
+    dma_channel_config start = dma_channel_get_default_config(start_dma);
+    channel_config_set_read_increment(&start, false);
+    dma_channel_configure(start_dma, &start, &adc_hw->cs, &start_word, 1, false);
+    dma_channel_config div = dma_channel_get_default_config(divider_dma);
+    channel_config_set_read_increment(&div, false);
+    channel_config_set_dreq(&div, pwm_get_dreq(PHASE_SLICE));
+    channel_config_set_chain_to(&div, start_dma);
+    dma_channel_configure(divider_dma, &div, &adc_hw->div, &divider_word, 1, false);
+}
+#endif
+
+#ifdef PHASE_STREAM
+// Keep GCC from specializing the hot path differently for the two images.
+#if defined(__GNUC__) && !defined(__clang__)
+__attribute__((noipa))
+#endif
+static enum stream_result __no_inline_not_in_flash_func(phase_loop)(
+        volatile struct stream_pair *buffer, bool finite) {
+    const uint slice = pwm_gpio_to_slice_num(PWM_PIN);
+    unsigned fade = 0, index = 0;
+    uint32_t last = time_us_32();
+    dma_debug_hw->ch[divider_dma].dbg_ctdreq = 0;
+    dma_channel_start(divider_dma);
+    for (;;) {
+        for (unsigned sense = 0; sense < 2; ++sense) {
+            while (adc_hw->fcs & ADC_FCS_EMPTY_BITS) {
+                if (time_us_32() - last >= STREAM_TIMEOUT_US) return STREAM_TIMEOUT;
+            }
+            uint16_t code = adc_fifo_get();
+            uint16_t tick = pwm_get_counter(slice);
+            if (adc_hw->fcs & (ADC_FCS_OVER_BITS | ADC_FCS_UNDER_BITS | ADC_FCS_LEVEL_BITS))
+                return STREAM_FIFO;
+            if (code > 4095 || (adc_hw->cs & ADC_CS_ERR_STICKY_BITS)) return STREAM_ADC;
+            if (!sense) {
+                current = input_ticks(code, fade);
+                pwm_set_gpio_level(PWM_PIN, current);
+                uint16_t written = pwm_get_counter(slice);
+                buffer[index].read0 = tick;
+                buffer[index].written = written;
+                buffer[index].adc0 = code;
+                buffer[index].ticks = current;
+            } else {
+                buffer[index].read1 = tick;
+                buffer[index].adc1 = code;
+            }
+            last = time_us_32();
+        }
+        if (fade < FADE_PAIRS) {
+            ++fade;
+        } else if (++index == STREAM_PAIRS) {
+            if (finite) return STREAM_OK;
+            index = 0;
+        }
+    }
+}
+
+enum stream_result phase_stream(unsigned phase, struct stream_pair *buffer) {
+    static bool initialized;
+    static unsigned offset;
+    if (phase >= PHASE_COUNT || clock_get_hz(clk_adc) != ADC_HZ) return STREAM_SETUP;
+    if (!initialized) {
+        int div = dma_claim_unused_channel(false);
+        int start = dma_claim_unused_channel(false);
+        if (div < 0 || start < 0) return STREAM_SETUP;
+        divider_dma = (uint)div;
+        start_dma = (uint)start;
+        adc_init();
+        initialized = true;
+    }
+    while (offset != phase) {
+        for (unsigned i = 0; i < PHASE_STEP; ++i) pwm_retard_count(PHASE_SLICE);
+        offset = (offset + 1) % PHASE_COUNT;
+    }
+    adc_fifo_drain();
+    adc_select_input(0);
+    adc_set_round_robin(3);
+    adc_fifo_setup(true, false, 1, true, false);
+    adc_hw->fcs |= ADC_FCS_OVER_BITS | ADC_FCS_UNDER_BITS;
+    adc_hw->cs |= ADC_CS_ERR_STICKY_BITS;
+    prepare_launch();
+    uint32_t irqs = save_and_disable_interrupts();
+#ifdef STREAM_PHASE
+    enum stream_result result = phase_loop(buffer, false);
+#else
+    enum stream_result result = phase_loop(buffer, true);
+#endif
+    dma_channel_hw_t *div = dma_channel_hw_addr(divider_dma);
+    dma_channel_hw_t *start = dma_channel_hw_addr(start_dma);
+    if (div->transfer_count || start->transfer_count ||
+        ((div->ctrl_trig | start->ctrl_trig) & DMA_CH0_CTRL_TRIG_AHB_ERROR_BITS)) {
+        hw_clear_bits(&div->al1_ctrl, DMA_CH0_CTRL_TRIG_EN_BITS);
+        hw_clear_bits(&start->al1_ctrl, DMA_CH0_CTRL_TRIG_EN_BITS);
+        dma_hw->abort = (1u << divider_dma) | (1u << start_dma);
+        result = STREAM_DMA;
+    }
+    adc_run(false);
+    restore_interrupts(irqs);
+    return result;
+}
+
+#ifdef STREAM_PHASE
+void carrier_passthrough(void) {
+    static struct stream_pair ring[STREAM_PAIRS];
+    phase_stream(STREAM_PHASE, ring);
+}
+#endif
+#elif defined(PASSTHROUGH)
 #ifndef FEEDBACK_TEST
 // Inspect with a debugger. No ADC1 value enters the PWM calculation.
 static volatile uint16_t latest_adc1;
@@ -145,8 +260,7 @@ static uint dma_channel;
 static uint32_t saved_irqs, started_us;
 
 #ifdef PHASE_SWEEP
-static uint divider_dma, start_dma, stamp_dma;
-static uint32_t divider_word, start_word;
+static uint stamp_dma;
 
 void next_phase(void) {
     // Between records only. One complete sweep returns to the initial offset.
@@ -154,18 +268,7 @@ void next_phase(void) {
 }
 
 static void prepare_phase_dma(struct capture *record) {
-    // Reset the ADC divider on a reference wrap and chain one START_MANY write.
-    // Both sources reside in SRAM. No software launch delay in the phase step.
-    divider_word = ADC_DIVIDER << ADC_DIV_INT_LSB;
-    start_word = ADC_CS_EN_BITS | (3u << ADC_CS_RROBIN_LSB) | ADC_CS_START_MANY_BITS;
-    dma_channel_config start = dma_channel_get_default_config(start_dma);
-    channel_config_set_read_increment(&start, false);
-    dma_channel_configure(start_dma, &start, &adc_hw->cs, &start_word, 1, false);
-    dma_channel_config div = dma_channel_get_default_config(divider_dma);
-    channel_config_set_read_increment(&div, false);
-    channel_config_set_dreq(&div, pwm_get_dreq(PHASE_SLICE));
-    channel_config_set_chain_to(&div, start_dma);
-    dma_channel_configure(divider_dma, &div, &adc_hw->div, &divider_word, 1, false);
+    prepare_launch();
 
     // Timestamp the end of the block against GP28, not the ADC aperture.
     record->end_tick = PERIOD;

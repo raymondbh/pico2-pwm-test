@@ -6,6 +6,16 @@ The approved text description replaces the unavailable Pico2_LC_E01_v02.zip for 
 
 GP28 (pin 34) → 4.3 kΩ → 120 Ω → 10 mH → output. Connect 1 nF from output to GND (pin 28). The two external resistors total 4420 Ω nominal. Winding DCR and GPIO output resistance are additional and unknown. GP7 stays disabled in 01B, 01D, 01E and 01F. The 01A procedure below records the earlier design.
 
+## 01G stream timing
+
+After the three dynamic captures, use `build-01g-phase8/e01g_live.uf2` for step 5. The original `build-01g/e01g_live.uf2` uses phase 89 and remains on hold. For the physical delay test try a 1 kHz square wave, 400 mVpp at GP26 around 1.65 V. Trigger on its rising midpoint. At 2 µs/div compare GP28 falling edges relative to their preceding rising edges. Capture several transitions to see the range of delays to the first wider pulse.
+
+1. Start with **e01g.uf2**. Power down before wiring. Keep JP1 open, GP26 grounded through 1 kΩ and GP27 at a verified 1.65 V through 1 kΩ. Use distinct levels to check channel order. Disable any external source while the board is unpowered. GP7 remains disabled. Monitor GP28 and the capacitor with DC coupling and short probe returns.
+2. Flash via BOOTSEL. PWM ramps to 188 ticks. Each capture fades toward the ADC0 command over 4096 pairs and retains the next 16384 pairs. Grounded ADC0 commands **132 ticks (35.2%)**. Expect a return to 188 between runs and after success. A fault ramps to zero and requires reset. USB appears after acquisition. If the source was late, check the captured levels.
+3. From PowerShell in the project root run `powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File .\tools\read_stream.ps1 COM5` with the actual COM port. It saves a new 01G CSV and runs the default-bound checks. A second dump retrieves the same data. Reset for a new capture. Collect several independent boots. For offline review run `python tools/analyze_stream.py FILE.csv`.
+4. Check ADC0 near ground, ADC1 near midscale, and compare normalized read phases across both runs and resets. Review the full timing spread and wrap crossings. Investigate mixed wrap behavior, outliers or inconsistent codes before using live mode. Check the capacitor envelope at startup, shutdown and over duty before any later JP1 connection.
+5. After review, use **e01g_live.uf2** for scope work. Keep JP1 open initially. Use a known midscale source on ADC0, then a small step around midscale through 1 kΩ. Trigger on GP26, observe the first changed falling edge on GP28 and compare repeated acquisitions. Record step size, thresholds and range of delays. No serial output. Do not flash 01F.
+
 ## 01E open-loop phase sweep
 
 1. Power off. Disconnect the generator. Keep GP26 (pin 31) at a known level, initially GND through 1 kΩ. Open JP1. For this first check, tie GP27 (pin 32) to GND through a separate 1 kΩ. Verify the GP28 filter wiring above. The ADC inputs cannot change the PWM duty in 01E.

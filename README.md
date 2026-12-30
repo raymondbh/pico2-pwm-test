@@ -8,6 +8,8 @@ W6300-EVB-Pico2 with 384 kHz PWM on GP28 (pin 34). GP7 stays high impedance. **P
 
 **01F** is a separate, explicitly enabled passive feedback test. Read the [01F procedure](docs/bench.md) before flashing. Configure with `-DBUILD_FEEDBACK_TEST=ON` and build target `e01f`. This image automatically uses ADC1 after startup qualification. Default builds omit it.
 
+**01G** tests phase-started open-loop passthrough. Use [the diagnostic first](docs/bench.md#01g-stream-timing). Target `e01g` captures two continuous bursts and enables USB afterwards. Target `e01g_live` runs indefinitely without USB at nominal phase 89 (configure `-DSTREAM_PHASE=8` to change). Both start PWM automatically. Only ADC0 commands duty.
+
 **01B** holds duty fixed for USB diagnostics and finite ADC/DMA captures.
 
 Send `status`, then `capture` over USB CDC to collect 256 alternating ADC0/ADC1 pairs. Use `capture 0` or `capture 1` for 512 samples on one channel. Each command replaces the previous record. Use `dump` to export raw codes as CSV followed by `end`. The [timing notes](docs/timing.md) explain sampling skew and phase limitations. The earlier GP7 marker build is preserved at commit `4f91175`.
