@@ -1,7 +1,9 @@
-"""Simulated E01A predictions. Ideal edges, constant series R, unloaded capacitor."""
+"""Experiment 01 nominal predictions. Ideal edges, unloaded capacitor."""
 from math import pi, sqrt, exp, sin, cos, log10, atan2, degrees
 
-R, L, C, V = 450.0, 1e-3, 10e-9, 3.3
+R_EXTERNAL = 4300 + 120
+# Winding DCR and GPIO output resistance are unknown and omitted.
+R, L, C, V = R_EXTERNAL, 10e-3, 1e-9, 3.3
 PERIOD = 1 / 384000
 ALPHA = R / (2 * L)
 OMEGA = sqrt(1 / (L * C) - ALPHA**2)
@@ -32,11 +34,23 @@ def predict(ticks):
     return high * 1e6, V * ticks / 375, 1e3 * (max(voltage) - min(voltage)), max(map(abs, current)) * 1e3
 
 
+def response(f, coil_capacitance=0.0):
+    """Optional ideal parallel capacitance across L for sensitivity analysis."""
+    w = 2 * pi * f
+    a = 1 - w*w * L * coil_capacitance
+    return a / complex(a - L * C * w**2, a * R * C * w)
+
+
 if __name__ == "__main__":
+    print("Nominal Q:", sqrt(L / C) / R)
     for f in (20000, 384000):
-        w = 2 * pi * f
-        h = 1 / complex(1 - L * C * w**2, R * C * w)
+        h = response(f)
         print(f"{f} Hz: {20 * log10(abs(h)):.3f} dB, {degrees(atan2(h.imag, h.real)):.2f} deg")
+    for srf in (253000, 321000):
+        cp = 1 / ((2 * pi * srf)**2 * L)
+        h = response(384000, cp)
+        print(f"SRF scenario {srf} Hz: {cp*1e12:.2f} pF, 384 kHz: "
+              f"{20*log10(abs(h)):.2f} dB, {degrees(atan2(h.imag, h.real)):.2f} deg")
     print("ticks high_us mean_V ripple_mVpp peak_mA")
     for n in (132, 150, 169, 188, 206, 225, 243):
         print(n, *(f"{value:.4f}" for value in predict(n)))
