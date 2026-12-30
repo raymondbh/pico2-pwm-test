@@ -1,5 +1,13 @@
 # Pico 2 digital amplifier research
 
+Preserve all untracked 01G CSVs. [Three dynamic captures](docs/results.md#01g-third-dynamic-capture) favor phase 8. The [PWM step photo](docs/results.md#open-loop-pwm-step-response) provides one visual latency estimate. Check the range over multiple transitions. Hold the phase-89 live image and 01F.
+
+Preserve all three untracked 01E CSVs. The [ground control](docs/results.md#01e-2-ground-control) and [midscale control](docs/results.md#01e-3-midscale-control) show phase-dependent disturbances. Avoid direct subtraction. The [GP27 scope trace](docs/results.md#gp27-scope-observation) shows periodic spikes. Check probe pickup and alignment with GP28.
+
+See [01E analysis](docs/01e-analysis.md) for the offline sweep results. Phase windows 4–12 and 85–93 are candidates for bench validation only. Absolute aperture and DC accuracy remain unknown. Keep 01F on hold.
+
+Read [the 2026-12-30 handover](docs/handover.md) before resuming. Next proposed test is a 997 Hz square wave with phase 8 live, JP1 open and GP26/GP28 on the scope. Preserve all ten untracked CSVs in the [capture manifest](docs/captures-20261230.sha256).
+
 Respond in Norwegian. Use English for project artifacts. Clarify ambiguous Norwegian instructions before changes. Only commit task-related files when asked. Preserve unrelated work.
 
 - Purpose is to measure RP2350 peripheral and control limits on a passive breadboard. No power stage. The hardware basis is the user-approved text description. See docs/bench.md for wiring and tests.
